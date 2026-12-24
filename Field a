@@ -1774,3 +1774,124 @@ function FieldTypeCreateModal({
     </Modal>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+import { endpoints } from '../../api/endpoints';
+import { request } from '../../api/httpClient';
+import type { FieldType, FieldTypeDraft, UnmaskLog } from './types';
+
+function unwrapArray<T>(res: any): T[] {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.data?.data)) return res.data.data;
+  if (Array.isArray(res?.rows)) return res.rows;
+  return [];
+}
+
+/* ---------- GET /api/FieldType/field-types-get ---------- */
+export async function getFieldTypes(
+  pageNumber = 1,
+  pageSize = 10,
+  searchText = '',
+  showDeactivated = false,
+  signal?: AbortSignal,
+): Promise<FieldType[]> {
+  const res = await request<any>(
+    'GET',
+    endpoints.fieldTypes.list,
+    {
+      Id: undefined,
+      SearchText: searchText || undefined,
+      ShowDeactivated: showDeactivated,
+      PageNumber: pageNumber,
+      PageSize: pageSize,
+    },
+    false,
+    signal,
+  );
+  return unwrapArray<FieldType>(res);
+}
+
+/* ---------- GET /api/FieldType/field-unmask-log-get ---------- */
+export async function getUnmaskLogs(params: {
+  fieldTypeId?: number;
+  caseId?: number;
+  userId?: number;
+  fromDate?: string;
+  toDate?: string;
+  pageNumber?: number;
+  pageSize?: number;
+}): Promise<UnmaskLog[]> {
+  const res = await request<any>('GET', endpoints.fieldTypes.unmaskLogs, {
+    FieldTypeId: params.fieldTypeId || undefined,
+    CaseId: params.caseId || undefined,
+    UserId: params.userId || undefined,
+    FromDate: params.fromDate || undefined,
+    ToDate: params.toDate || undefined,
+    PageNumber: params.pageNumber ?? 1,
+    PageSize: params.pageSize ?? 5,
+  });
+  return unwrapArray<UnmaskLog>(res);
+}
+
+/* ---------- POST /api/FieldType/field-type-save ---------- */
+export async function saveFieldType(values: FieldTypeDraft, userId: number) {
+  return request<{ id: number }>('POST', endpoints.fieldTypes.save, {
+    ...values,
+    userId,
+  });
+}
+
+/* ---------- PUT /api/FieldType/field-type-toggle-status ---------- */
+export async function toggleFieldType(
+  id: number,
+  isActive: boolean,
+  userId: number,
+) {
+  return request<{ id: number }>('PUT', endpoints.fieldTypes.toggle, {
+    id,
+    isActive,
+    userId,
+  });
+}
+
+/* ---------- POST /api/FieldType/field-unmask-log-save ---------- */
+export async function saveUnmaskLog(
+  caseId: number,
+  fieldTypeId: number,
+  userId: number,
+) {
+  if (
+    ![caseId, fieldTypeId, userId].every(
+      (id) => Number.isSafeInteger(id) && id > 0,
+    )
+  ) {
+    throw new Error('A real case, field type and user are required.');
+  }
+  return request<{ id: number }>('POST', endpoints.fieldTypes.saveUnmaskLog, {
+    caseId,
+    fieldTypeId,
+    userId,
+  });
+}
