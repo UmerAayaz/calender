@@ -1,0 +1,1098 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Switch,
+  Table,
+  type TableProps,
+} from 'antd';
+import {
+  EditOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  SaveOutlined,
+  CloseOutlined,
+} from '@ant-design/icons';
+import { PageHeader, Panel } from '../../components/UI';
+import { maskValue, formatNumericValue } from './masking';
+import {
+  CHECK_MODE_OPTIONS,
+  FieldValidationCheckModes,
+  KEYBOARD_OPTIONS,
+  KeyboardItemType,
+  checkModeLabel,
+  keyboardLabel,
+} from './enums';
+import type { FieldType } from './types';
+import './FieldTypesPage.css';
+
+/* =========================================================
+   Dummy Data (Screenshots ke according)
+   ========================================================= */
+
+const INITIAL_DUMMY_DATA: FieldType[] = [
+  {
+    id: 1,
+    key: 'cnic',
+    name: 'CNIC',
+    placeholder: '',
+    format: '99999-9999999-9',
+    maskedAs: '•••••-•••••••-9',
+    keyboardItemId: KeyboardItemType.Numbers,
+    keyboard: 'Numbers',
+    htmlInputMode: 'numeric',
+    checkModeItemId: FieldValidationCheckModes.PatternOnly,
+    check: 'Pattern only',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: '0-9',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 1,
+    isPersonIdentity: false,
+    logUnmasking: false,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 14,
+  },
+  {
+    id: 2,
+    key: 'mobile',
+    name: 'Mobile',
+    placeholder: '',
+    format: '0399-9999999',
+    maskedAs: '0399-•••••99',
+    keyboardItemId: KeyboardItemType.Numbers,
+    keyboard: 'Numbers',
+    htmlInputMode: 'numeric',
+    checkModeItemId: FieldValidationCheckModes.PatternOnly,
+    check: 'Pattern only',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: '0-9',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 2,
+    isPersonIdentity: false,
+    logUnmasking: false,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 11,
+  },
+  {
+    id: 3,
+    key: 'accountNo',
+    name: 'Account number',
+    placeholder: '',
+    format: '9999-9999999-999',
+    maskedAs: '••••-•••••••-999',
+    keyboardItemId: KeyboardItemType.Numbers,
+    keyboard: 'Numbers',
+    htmlInputMode: 'numeric',
+    checkModeItemId: FieldValidationCheckModes.PatternOnly,
+    check: 'Pattern only',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: '0-9',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 3,
+    isPersonIdentity: false,
+    logUnmasking: false,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 9,
+  },
+  {
+    id: 4,
+    key: 'iban',
+    name: 'IBAN',
+    placeholder: '',
+    format: 'PK99 AAAA 9999 9999 9999 9999',
+    maskedAs: 'PK•• •••• •••• 9999',
+    keyboardItemId: KeyboardItemType.Alphanumeric,
+    keyboard: 'Alphanumeric',
+    htmlInputMode: 'text',
+    checkModeItemId: FieldValidationCheckModes.IbanCheckDigits,
+    check: 'IBAN check digits',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: 'A-Z 0-9',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 4,
+    isPersonIdentity: false,
+    logUnmasking: false,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 4,
+  },
+  {
+    id: 5,
+    key: 'cardNo',
+    name: 'Card number',
+    placeholder: '',
+    format: '9999 9999 9999 9999',
+    maskedAs: '•••• •••• •••• 9999',
+    keyboardItemId: KeyboardItemType.Numbers,
+    keyboard: 'Numbers',
+    htmlInputMode: 'numeric',
+    checkModeItemId: FieldValidationCheckModes.LuhnCheck,
+    check: 'Luhn check',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: '0-9',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 4,
+    isPersonIdentity: false,
+    logUnmasking: false,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 6,
+  },
+  {
+    id: 6,
+    key: 'email',
+    name: 'Email',
+    placeholder: '',
+    format: 'name@domain',
+    maskedAs: 'n•••@domain',
+    keyboardItemId: KeyboardItemType.Email,
+    keyboard: 'Email',
+    htmlInputMode: 'email',
+    checkModeItemId: FieldValidationCheckModes.EmailFormat,
+    check: 'Email format',
+    checkCode: '',
+    allowedCharsItemId: 0,
+    allowedCharacters: '',
+    allowedCharsRegex: '',
+    showFirst: 0,
+    showLast: 0,
+    isPersonIdentity: true,
+    logUnmasking: true,
+    totalCount: 1,
+    isActive: true,
+    formsCount: 12,
+  },
+];
+
+/* ---------------- Validation helpers ---------------- */
+
+function patternToRegex(pattern: string): RegExp | null {
+  if (!pattern) return null;
+  let out = '';
+  for (const ch of pattern) {
+    if (ch === '9') out += '\\d';
+    else if (ch === 'A') out += '[A-Za-z]';
+    else if (ch === '*') out += '.*';
+    else if (ch === ' ') out += '\\s';
+    else out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`, 'i');
+}
+
+function luhnValid(value: string): boolean {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return false;
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number(digits[i]);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+function ibanValid(value: string): boolean {
+  const clean = value.replace(/\s+/g, '').toUpperCase();
+  if (clean.length < 15 || !/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(clean)) {
+    return false;
+  }
+  const rearranged = clean.slice(4) + clean.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    const part = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of part) {
+      remainder = (remainder * 10 + Number(d)) % 97;
+    }
+  }
+  return remainder === 1;
+}
+
+function isValidForMode(value: string, modeId?: number, pattern?: string) {
+  if (!value) return false;
+  switch (modeId) {
+    case FieldValidationCheckModes.LuhnCheck:
+      return luhnValid(value);
+    case FieldValidationCheckModes.IbanCheckDigits:
+      return ibanValid(value);
+    case FieldValidationCheckModes.EmailFormat:
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    case FieldValidationCheckModes.PatternOnly:
+    default: {
+      const re = pattern ? patternToRegex(pattern) : null;
+      if (!re) return true;
+      return re.test(value);
+    }
+  }
+}
+
+/* =========================================================
+   Main Page
+   ========================================================= */
+
+export default function FieldTypesPage() {
+  const { message } = App.useApp();
+  const [items, setItems] = useState<FieldType[]>(INITIAL_DUMMY_DATA);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [startInEdit, setStartInEdit] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  const pageSize = 10;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((f) =>
+      `${f.key} ${f.name} ${f.format} ${checkModeLabel(f.checkModeItemId)}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [items, search]);
+
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+
+  /* Toggle status in table row */
+  function handleToggleActive(id: number, checked: boolean) {
+    setItems((prev) =>
+      prev.map((it) => (it.id === id ? { ...it, isActive: checked } : it)),
+    );
+    message.success(checked ? 'Field type activated' : 'Field type deactivated');
+  }
+
+  /* Save edited record from Drawer */
+  function handleUpdate(updated: FieldType) {
+    setItems((prev) =>
+      prev.map((it) => (it.id === updated.id ? updated : it)),
+    );
+    setStartInEdit(false);
+    message.success('Field type updated');
+  }
+
+  /* Create new field type from Modal — ERROR FIXED HERE */
+  function handleCreate(payload: {
+    key: string;
+    name: string;
+    pattern: string;
+    allowedCharacters: string;
+    showFirst: number;
+    showLast: number;
+    keyboardItemId: number;
+    checkModeItemId: number;
+    isPersonIdentity: boolean;
+    logUnmasking: boolean;
+  }) {
+    const newItem: FieldType = {
+      id: Date.now(),
+      key: payload.key,
+      name: payload.name,
+      placeholder: '',
+      format: payload.pattern,
+      maskedAs: maskValue(
+        payload.pattern.replace(/9/g, '0').replace(/A/g, 'X'),
+        { showFirst: payload.showFirst, showLast: payload.showLast },
+      ),
+      keyboardItemId: payload.keyboardItemId,
+      keyboard: keyboardLabel(payload.keyboardItemId),
+      htmlInputMode: payload.keyboardItemId === KeyboardItemType.Email ? 'email' : 'text',
+      checkModeItemId: payload.checkModeItemId,
+      check: checkModeLabel(payload.checkModeItemId),
+      checkCode: '',
+      allowedCharsItemId: 0,
+      allowedCharacters: payload.allowedCharacters,
+      allowedCharsRegex: '',
+      showFirst: payload.showFirst,
+      showLast: payload.showLast,
+      isPersonIdentity: payload.isPersonIdentity,
+      logUnmasking: payload.logUnmasking,
+      totalCount: 1,
+      isActive: true,
+      formsCount: 0,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setCreateOpen(false);
+    message.success('Field type created');
+  }
+
+  const columns: TableProps<FieldType>['columns'] = [
+    {
+      title: 'Key',
+      dataIndex: 'key',
+      width: 140,
+      render: (value: string) => <span className="ft-key">{value}</span>,
+    },
+    {
+      title: 'Name',
+      dataIndex: 'name',
+      width: 180,
+      render: (value: string) => <span className="ft-name">{value}</span>,
+    },
+    {
+      title: 'Format',
+      dataIndex: 'format',
+      width: 230,
+      render: (value: string) =>
+        value ? <span className="ft-code-pill">{value}</span> : '—',
+    },
+    {
+      title: 'Masked as',
+      dataIndex: 'maskedAs',
+      width: 220,
+      render: (value: string, row: FieldType) => (
+        <span className="ft-masked">
+          {value ||
+            maskValue(row.format?.replace(/9/g, '0') || '', {
+              showFirst: row.showFirst,
+              showLast: row.showLast,
+            }) ||
+            '—'}
+        </span>
+      ),
+    },
+    {
+      title: 'Check',
+      dataIndex: 'check',
+      width: 170,
+      render: (value: string, row: FieldType) => (
+        <span className="ft-check-text">
+          {value || checkModeLabel(row.checkModeItemId)}
+        </span>
+      ),
+    },
+    {
+      title: 'Forms',
+      dataIndex: 'formsCount',
+      width: 80,
+      render: (_: any, row: FieldType) => (
+        <span>{row.formsCount ?? row.forms ?? '—'}</span>
+      ),
+    },
+    {
+      title: 'Status',
+      key: 'status',
+      width: 130,
+      render: (_: any, row: FieldType) => {
+        const active = row.isActive !== false;
+        return (
+          <span
+            className="ft-status-cell"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Switch
+              size="small"
+              className="ft-status-switch"
+              checked={active}
+              onChange={(checked) => handleToggleActive(row.id, checked)}
+            />
+            <span
+              className={`ft-status-label ${active ? 'active' : 'inactive'}`}
+            >
+              {active ? 'Active' : 'Inactive'}
+            </span>
+          </span>
+        );
+      },
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 60,
+      align: 'right',
+      render: (_: any, row: FieldType) => (
+        <Button
+          type="text"
+          size="small"
+          icon={<EditOutlined />}
+          style={{ color: '#dc2626' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setStartInEdit(true);
+            setSelectedId(row.id);
+          }}
+        />
+      ),
+    },
+  ];
+
+  return (
+    <div className="ft-page">
+      <div className="ft-header">
+        <PageHeader
+          title="Field types"
+          description="Shared by every project. A form field of this type gets its format, mask and checks from here."
+        />
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          className="ft-primary-btn"
+          onClick={() => setCreateOpen(true)}
+        >
+          New field type
+        </Button>
+      </div>
+
+      <Panel>
+        <div className="ft-toolbar">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            placeholder="Search reference or name"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            className="ft-search"
+          />
+          <span style={{ fontSize: 12.5, color: '#64748b' }}>
+            {filtered.length} of {items.length} field types
+          </span>
+        </div>
+
+        <Table<FieldType>
+          className="ft-table"
+          rowKey="id"
+          dataSource={filtered}
+          columns={columns}
+          scroll={{ x: 1100 }}
+          rowClassName={(row) =>
+            [
+              row.isActive === false ? 'ft-row-inactive' : '',
+              selectedId === row.id ? 'ft-row-selected' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+          }
+          onRow={(row) => ({
+            onClick: () => {
+              setStartInEdit(false);
+              setSelectedId(row.id);
+            },
+          })}
+          pagination={{
+            current: page,
+            pageSize,
+            total: filtered.length,
+            showSizeChanger: false,
+            onChange: setPage,
+          }}
+        />
+      </Panel>
+
+      {/* Drawer — Read-only + Inline Edit */}
+      <FieldTypeDrawer
+        record={selected}
+        startInEdit={startInEdit}
+        onClose={() => {
+          setSelectedId(null);
+          setStartInEdit(false);
+        }}
+        onUpdate={handleUpdate}
+      />
+
+      {/* Create Modal */}
+      <FieldTypeCreateModal
+        open={createOpen}
+        onCancel={() => setCreateOpen(false)}
+        onCreate={handleCreate}
+      />
+    </div>
+  );
+}
+
+/* =========================================================
+   Drawer Component
+   ========================================================= */
+
+function FieldTypeDrawer({
+  record,
+  startInEdit,
+  onClose,
+  onUpdate,
+}: {
+  record: FieldType | null;
+  startInEdit: boolean;
+  onClose: () => void;
+  onUpdate: (updated: FieldType) => void;
+}) {
+  const [form] = Form.useForm();
+  const [editing, setEditing] = useState(false);
+  const [testValue, setTestValue] = useState('');
+
+  useEffect(() => {
+    if (!record) {
+      setEditing(false);
+      return;
+    }
+    setEditing(startInEdit);
+    setTestValue('');
+    form.setFieldsValue({
+      key: record.key,
+      name: record.name,
+      pattern: record.format || '',
+      allowedCharacters: record.allowedCharacters || '',
+      showFirst: record.showFirst ?? 0,
+      showLast: record.showLast ?? 0,
+      keyboardItemId: record.keyboardItemId ?? KeyboardItemType.Numbers,
+      checkModeItemId:
+        record.checkModeItemId ?? FieldValidationCheckModes.PatternOnly,
+      isPersonIdentity: Boolean(record.isPersonIdentity),
+      logUnmasking: Boolean(record.logUnmasking),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record?.id, startInEdit]);
+
+  const wPattern = Form.useWatch('pattern', form);
+  const wShowFirst = Form.useWatch('showFirst', form);
+  const wShowLast = Form.useWatch('showLast', form);
+  const wCheckModeId = Form.useWatch('checkModeItemId', form);
+
+  const activePattern = editing ? wPattern : record?.format;
+  const activeShowFirst = editing ? wShowFirst : record?.showFirst;
+  const activeShowLast = editing ? wShowLast : record?.showLast;
+  const activeCheckModeId = editing ? wCheckModeId : record?.checkModeItemId;
+
+  const preview = useMemo(() => {
+    if (!testValue) return { masked: '', valid: null as boolean | null };
+    const format = activePattern || '';
+    const formatted = /^9[9\- .()/]*$/.test(format)
+      ? formatNumericValue(testValue, format)
+      : testValue;
+    const masked = maskValue(formatted, {
+      showFirst: Number(activeShowFirst ?? 0),
+      showLast: Number(activeShowLast ?? 0),
+    });
+    const valid = isValidForMode(
+      testValue,
+      Number(activeCheckModeId),
+      String(format),
+    );
+    return { masked, valid };
+  }, [
+    testValue,
+    activePattern,
+    activeShowFirst,
+    activeShowLast,
+    activeCheckModeId,
+  ]);
+
+  function handleSave() {
+    if (!record) return;
+    const v = form.getFieldsValue();
+    const updated: FieldType = {
+      ...record,
+      key: String(v.key ?? record.key).trim(),
+      name: String(v.name ?? record.name).trim(),
+      format: String(v.pattern ?? ''),
+      maskedAs: maskValue(
+        String(v.pattern ?? '').replace(/9/g, '0').replace(/A/g, 'X'),
+        { showFirst: Number(v.showFirst ?? 0), showLast: Number(v.showLast ?? 0) },
+      ),
+      allowedCharacters: String(v.allowedCharacters ?? ''),
+      showFirst: Number(v.showFirst ?? 0),
+      showLast: Number(v.showLast ?? 0),
+      keyboardItemId: Number(v.keyboardItemId ?? 0),
+      keyboard: keyboardLabel(Number(v.keyboardItemId ?? 0)),
+      checkModeItemId: Number(v.checkModeItemId ?? 0),
+      check: checkModeLabel(Number(v.checkModeItemId ?? 0)),
+      isPersonIdentity: Boolean(v.isPersonIdentity),
+      logUnmasking: Boolean(v.logUnmasking),
+    };
+    onUpdate(updated);
+  }
+
+  function handleCancelEdit() {
+    if (!record) return;
+    form.setFieldsValue({
+      key: record.key,
+      name: record.name,
+      pattern: record.format || '',
+      allowedCharacters: record.allowedCharacters || '',
+      showFirst: record.showFirst ?? 0,
+      showLast: record.showLast ?? 0,
+      keyboardItemId: record.keyboardItemId ?? KeyboardItemType.Numbers,
+      checkModeItemId:
+        record.checkModeItemId ?? FieldValidationCheckModes.PatternOnly,
+      isPersonIdentity: Boolean(record.isPersonIdentity),
+      logUnmasking: Boolean(record.logUnmasking),
+    });
+    setEditing(false);
+  }
+
+  return (
+    <Drawer
+      className="ft-drawer"
+      open={Boolean(record)}
+      onClose={onClose}
+      width={500}
+      destroyOnClose
+      title={
+        record ? (
+          <div>
+            <div className="ft-drawer-key">{record.key}</div>
+            <div className="ft-drawer-tags">
+              {record.isPersonIdentity && (
+                <span className="ft-tag-pill red">Identity</span>
+              )}
+              <span className="ft-tag-pill">Platform</span>
+              {editing && <span className="ft-tag-pill red">Editing</span>}
+            </div>
+          </div>
+        ) : null
+      }
+      extra={
+        record && !editing ? (
+          <Button
+            type="primary"
+            icon={<EditOutlined />}
+            className="ft-primary-btn"
+            onClick={() => setEditing(true)}
+          >
+            Edit
+          </Button>
+        ) : null
+      }
+      footer={
+        record ? (
+          editing ? (
+            <>
+              <Button
+                icon={<CloseOutlined />}
+                onClick={handleCancelEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="primary"
+                icon={<SaveOutlined />}
+                className="ft-primary-btn"
+                onClick={handleSave}
+              >
+                Save changes
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose}>Close</Button>
+          )
+        ) : null
+      }
+    >
+      {record && (
+        <>
+          {!editing && (
+            <>
+              <div className="ft-section">
+                <div className="ft-section-title">Configuration</div>
+                <div className="ft-detail-grid">
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Name</div>
+                    <div className="ft-detail-item-value">{record.name}</div>
+                      <div className="ft-detail-item-value">{record.name}</div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Key</div>
+                    <div className="ft-detail-item-value">
+                      <span className="ft-detail-code">{record.key}</span>
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Pattern</div>
+                    <div className="ft-detail-item-value">
+                      {record.format ? (
+                        <span className="ft-detail-code">{record.format}</span>
+                      ) : (
+                        '—'
+                      )}
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">
+                      Allowed characters
+                    </div>
+                    <div className="ft-detail-item-value">
+                      {record.allowedCharacters ? (
+                        <span className="ft-detail-code">
+                          {record.allowedCharacters}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Show first / last</div>
+                    <div className="ft-detail-item-value">
+                      {record.showFirst ?? 0} / {record.showLast ?? 0}
+                      <div className="ft-detail-sub">chars when masked</div>
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Keyboard</div>
+                    <div className="ft-detail-item-value">
+                      {keyboardLabel(record.keyboardItemId, record.keyboard)}
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Check mode</div>
+                    <div className="ft-detail-item-value">
+                      {record.check ||
+                        checkModeLabel(record.checkModeItemId, record.check)}
+                    </div>
+                  </div>
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Forms using it</div>
+                    <div className="ft-detail-item-value">
+                      {record.formsCount ?? record.forms ?? 0}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="ft-section">
+                <div className="ft-section-title">Options</div>
+                <div className="ft-bool-list">
+                  <div className="ft-bool-row">
+                    <div>
+                      <div className="ft-bool-title">
+                        Is a person&apos;s identity
+                      </div>
+                      <div className="ft-detail-sub">
+                        Can be a case subject and find duplicates
+                      </div>
+                    </div>
+                    <span
+                      className={
+                        record.isPersonIdentity ? 'ft-bool-yes' : 'ft-bool-no'
+                      }
+                    >
+                      {record.isPersonIdentity ? 'Yes' : 'No'}
+                    </span>
+                  </div>
+                  <div className="ft-bool-row">
+                    <div className="ft-bool-title">Unmasking is logged</div>
+                    <span
+                      className={
+                        record.logUnmasking ? 'ft-bool-yes' : 'ft-bool-no'
+                      }
+                    >
+                      {record.logUnmasking ? 'Yes' : 'No'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {editing && (
+            <Form form={form} layout="vertical" requiredMark={false}>
+              <div className="ft-section">
+                <div className="ft-section-title">Basic info</div>
+                <div className="ft-form-grid">
+                  <Form.Item name="key" label="Key">
+                    <Input disabled />
+                  </Form.Item>
+                  <Form.Item name="name" label="Name">
+                    <Input placeholder="e.g. CNIC" />
+                  </Form.Item>
+                  <Form.Item
+                    name="pattern"
+                    label="Pattern"
+                    className="ft-span-2"
+                  >
+                    <Input placeholder="e.g. 99999-9999999-9" />
+                  </Form.Item>
+                  <Form.Item
+                    name="allowedCharacters"
+                    label="Allowed characters"
+                    className="ft-span-2"
+                  >
+                    <Input placeholder="0-9" />
+                  </Form.Item>
+                </div>
+              </div>
+
+              <div className="ft-section">
+                <div className="ft-section-title">Masking & validation</div>
+                <div className="ft-form-grid">
+                  <Form.Item name="showFirst" label="Show first">
+                    <InputNumber min={0} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="showLast" label="Show last">
+                    <InputNumber min={0} style={{ width: '100%' }} />
+                  </Form.Item>
+                  <Form.Item name="keyboardItemId" label="Keyboard">
+                    <Select options={KEYBOARD_OPTIONS} />
+                  </Form.Item>
+                  <Form.Item name="checkModeItemId" label="Check">
+                    <Select options={CHECK_MODE_OPTIONS} />
+                  </Form.Item>
+                </div>
+              </div>
+
+              <div className="ft-section">
+                <div className="ft-section-title">Options</div>
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  <Form.Item
+                    name="isPersonIdentity"
+                    valuePropName="checked"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Checkbox>
+                      <span style={{ fontWeight: 600 }}>
+                        Is a person&apos;s identity
+                      </span>
+                    </Checkbox>
+                  </Form.Item>
+                  <Form.Item
+                    name="logUnmasking"
+                    valuePropName="checked"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Checkbox>Unmasking is logged</Checkbox>
+                  </Form.Item>
+                </Space>
+              </div>
+            </Form>
+          )}
+
+          <div className="ft-section" style={{ marginBottom: 0 }}>
+            <div className="ft-section-title">Try it</div>
+            <div className="ft-try-box">
+              <div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: '#64748b',
+                    marginBottom: 4,
+                    fontWeight: 600,
+                  }}
+                >
+                  Test value
+                </div>
+                <Input
+                  placeholder="Enter a value..."
+                  value={testValue}
+                  onChange={(e) => setTestValue(e.target.value)}
+                />
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: '#64748b',
+                    marginBottom: 4,
+                    fontWeight: 600,
+                  }}
+                >
+                  Result
+                </div>
+                <div className="ft-try-result">
+                  {testValue ? (
+                    <>
+                      <span>{preview.masked || '—'}</span>
+                      {preview.valid != null && (
+                        <span
+                          className={
+                            preview.valid ? 'ft-valid-pill' : 'ft-invalid-pill'
+                          }
+                        >
+                          {preview.valid ? '✓ valid' : '✗ invalid'}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ color: '#64748b' }}>—</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+/* =========================================================
+   Create Modal Component
+   ========================================================= */
+
+function FieldTypeCreateModal({
+  open,
+  onCancel,
+  onCreate,
+}: {
+  open: boolean;
+  onCancel: () => void;
+  onCreate: (payload: {
+    key: string;
+    name: string;
+    pattern: string;
+    allowedCharacters: string;
+    showFirst: number;
+    showLast: number;
+    keyboardItemId: number;
+    checkModeItemId: number;
+    isPersonIdentity: boolean;
+    logUnmasking: boolean;
+  }) => void;
+}) {
+  const [form] = Form.useForm();
+
+  useEffect(() => {
+    if (open) {
+      form.resetFields();
+      form.setFieldsValue({
+        keyboardItemId: KeyboardItemType.Numbers,
+        checkModeItemId: FieldValidationCheckModes.PatternOnly,
+        allowedCharacters: '0-9',
+        showFirst: 0,
+        showLast: 0,
+        isPersonIdentity: false,
+        logUnmasking: true,
+      });
+    }
+  }, [open, form]);
+
+  async function handleOk() {
+    const v = await form.validateFields();
+    onCreate({
+      key: String(v.key ?? '').trim(),
+      name: String(v.name ?? '').trim(),
+      pattern: String(v.pattern ?? ''),
+      allowedCharacters: String(v.allowedCharacters ?? ''),
+      showFirst: Number(v.showFirst ?? 0),
+      showLast: Number(v.showLast ?? 0),
+      keyboardItemId: Number(v.keyboardItemId ?? 0),
+      checkModeItemId: Number(v.checkModeItemId ?? 0),
+      isPersonIdentity: Boolean(v.isPersonIdentity),
+      logUnmasking: Boolean(v.logUnmasking),
+    });
+  }
+
+  return (
+    <Modal
+      open={open}
+      className="ft-modal"
+      title="New field type"
+      width={820}
+      centered
+      onCancel={onCancel}
+      onOk={() => void handleOk()}
+      okText="Add field type"
+      cancelText="Cancel"
+      okButtonProps={{ className: 'ft-primary-btn' }}
+      destroyOnClose
+    >
+      <Form form={form} layout="vertical" requiredMark={false}>
+        <div className="ft-form-grid">
+          <Form.Item
+            name="key"
+            label="Key"
+            rules={[{ required: true, message: 'Key is required' }]}
+            extra="Used in form definitions, as cnic"
+          >
+            <Input placeholder="e.g. email" />
+          </Form.Item>
+
+          <Form.Item
+            name="name"
+            label="Name"
+            rules={[{ required: true, message: 'Name is required' }]}
+          >
+            <Input placeholder="e.g. Email" />
+          </Form.Item>
+
+          <Form.Item
+            name="pattern"
+            label="Pattern"
+            extra="9 a digit, A a letter, * any allowed"
+          >
+            <Input placeholder="e.g. name@domain" />
+          </Form.Item>
+
+          <Form.Item name="allowedCharacters" label="Allowed characters">
+            <Input placeholder="0-9" />
+          </Form.Item>
+
+          <Form.Item
+            name="showFirst"
+            label="Show first"
+            extra="characters when masked"
+          >
+            <InputNumber min={0} style={{ width: '100%' }} placeholder="0" />
+          </Form.Item>
+
+          <Form.Item
+            name="showLast"
+            label="Show last"
+            extra="digits when masked"
+          >
+            <InputNumber min={0} style={{ width: '100%' }} placeholder="0" />
+          </Form.Item>
+
+          <Form.Item name="keyboardItemId" label="Keyboard">
+            <Select options={KEYBOARD_OPTIONS} placeholder="Numbers" />
+          </Form.Item>
+
+          <Form.Item name="checkModeItemId" label="Check">
+            <Select options={CHECK_MODE_OPTIONS} placeholder="Pattern only" />
+          </Form.Item>
+
+          <Form.Item
+            name="isPersonIdentity"
+            valuePropName="checked"
+            className="ft-span-2"
+            style={{ marginBottom: 8 }}
+          >
+            <Checkbox>
+              <span style={{ fontWeight: 600 }}>
+                Is a person&apos;s identity
+              </span>
+              <div className="ft-detail-sub">
+                Can be a case subject and find duplicates
+              </div>
+            </Checkbox>
+          </Form.Item>
+
+          <Form.Item
+            name="logUnmasking"
+            valuePropName="checked"
+            className="ft-span-2"
+            style={{ marginBottom: 0 }}
+          >
+            <Checkbox>Unmasking is logged</Checkbox>
+          </Form.Item>
+        </div>
+      </Form>
+    </Modal>
+  );
+}
