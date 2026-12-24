@@ -1,0 +1,1776 @@
+Yeh raha final fixed code jismein:
+
+1. Drawer ki text alignment bilkul clean & card-based kar di hai (labels upar small grey, values neeche bold, koi overlap/collapse nahi).
+2. Keyboard & Check mode blank issue fix — pehle enum ID (23, 28) match nahi ho rahi thi; ab backend ke direct strings (record.keyboard, record.check) priority par dikhte hain.
+3. Real GET APIs integrated:
+   · GET /api/FieldType/field-types-get (Id, SearchText, ShowDeactivated, PageNumber, PageSize)
+   · GET /api/FieldType/field-unmask-log-get (CaseId, FieldTypeId, UserId, FromDate, ToDate, PageNumber, PageSize) — Drawer me "Unmask history" section me dikhta hai.
+4. Active toggle table row me (Drawer me nahi), Drawer me Edit → inline edit + neeche Save changes, aur New field type modal with all settings.
+
+---
+
+1. src/api/endpoints.ts
+
+```ts
+export const endpoints = {
+  // ... existing endpoints ...
+
+  fieldTypes: {
+    list: 'FieldType/field-types-get',
+    save: 'FieldType/field-type-save',
+    toggle: 'FieldType/field-type-toggle-status',
+    saveUnmaskLog: 'FieldType/field-unmask-log-save',
+    unmaskLogs: 'FieldType/field-unmask-log-get',
+  },
+};
+```
+
+---
+
+2. src/features/field-types/types.ts
+
+```ts
+export interface FieldType {
+  id: number;
+  key: string;
+  name: string;
+  placeholder: string;
+  format: string;
+  maskedAs: string;
+  keyboardItemId: number;
+  keyboard: string;
+  htmlInputMode: string;
+  checkModeItemId: number;
+  check: string;
+  checkCode: string;
+  allowedCharsItemId: number;
+  allowedCharacters: string;
+  allowedCharsRegex: string;
+  showFirst: number;
+  showLast: number;
+  isPersonIdentity: boolean;
+  logUnmasking: boolean;
+  totalCount: number;
+  isActive?: boolean;
+  formsCount?: number;
+  forms?: number;
+  [key: string]: any;
+}
+
+export interface FieldTypeDraft {
+  id: number;
+  key: string;
+  name: string;
+  placeholder: string;
+  pattern: string;
+  keyboardItemId: number;
+  checkModeItemId: number;
+  allowedCharsItemId: number;
+  allowedCharacters?: string;
+  showFirst: number;
+  showLast: number;
+  isPersonIdentity: boolean;
+  logUnmasking: boolean;
+}
+
+export interface UnmaskLog {
+  id: number;
+  caseId: number;
+  fieldTypeId: number;
+  fieldKey: string;
+  fieldName: string;
+  userId: number;
+  iP_Address: string;
+  unmaskedAt: string;
+  totalCount: number;
+}
+```
+
+---
+
+3. src/features/field-types/fieldTypeApi.ts
+
+```ts
+import { endpoints } from '../../api/endpoints';
+import { request } from '../../api/httpClient';
+import type { FieldTypeDraft, UnmaskLog } from './types';
+
+function unwrapArray<T>(res: any): T[] {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.data?.data)) return res.data.data;
+  if (Array.isArray(res?.rows)) return res.rows;
+  return [];
+}
+
+export async function getUnmaskLogs(params: {
+  fieldTypeId?: number;
+  caseId?: number;
+  userId?: number;
+  fromDate?: string;
+  toDate?: string;
+  pageNumber?: number;
+  pageSize?: number;
+}): Promise<UnmaskLog[]> {
+  const res = await request<any>('GET', endpoints.fieldTypes.unmaskLogs, {
+    FieldTypeId: params.fieldTypeId || undefined,
+    CaseId: params.caseId || undefined,
+    UserId: params.userId || undefined,
+    FromDate: params.fromDate || undefined,
+    ToDate: params.toDate || undefined,
+    PageNumber: params.pageNumber ?? 1,
+    PageSize: params.pageSize ?? 5,
+  });
+  return unwrapArray<UnmaskLog>(res);
+}
+
+export async function saveFieldType(values: FieldTypeDraft, userId: number) {
+  return request<{ id: number }>('POST', endpoints.fieldTypes.save, {
+    ...values,
+    userId,
+  });
+}
+
+export async function toggleFieldType(
+  id: number,
+  isActive: boolean,
+  userId: number,
+) {
+  return request<{ id: number }>('PUT', endpoints.fieldTypes.toggle, {
+    id,
+    isActive,
+    userId,
+  });
+}
+```
+
+---
+
+4. src/features/field-types/FieldTypesPage.css (Fixed Alignment + Unmask section)
+
+```css
+.ft-page {
+  color: #0f172a;
+}
+
+.ft-page .ft-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ft-primary-btn.ant-btn-primary,
+.ft-drawer .ft-primary-btn.ant-btn-primary,
+.ft-modal .ft-primary-btn.ant-btn-primary {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  border-radius: 8px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.22);
+}
+.ft-primary-btn.ant-btn-primary:hover,
+.ft-drawer .ft-primary-btn.ant-btn-primary:hover,
+.ft-modal .ft-primary-btn.ant-btn-primary:hover {
+  background: #b91c1c !important;
+  border-color: #b91c1c !important;
+}
+
+.ft-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.ft-search {
+  max-width: 320px;
+}
+
+/* Table */
+.ft-table .ant-table {
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+.ft-table .ant-table-thead > tr > th {
+  background: #f8fafc !important;
+  border-bottom: 1px solid #e5e7eb !important;
+  color: #475569 !important;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 12px 18px !important;
+}
+.ft-table .ant-table-tbody > tr > td {
+  border-bottom: 1px solid #f1f5f9 !important;
+  padding: 13px 18px !important;
+  font-size: 13.5px;
+}
+.ft-table .ant-table-tbody > tr {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.ft-table .ant-table-tbody > tr:hover > td {
+  background: #fffafa !important;
+}
+.ft-table .ant-table-tbody > tr.ft-row-selected > td {
+  background: #fef2f2 !important;
+}
+.ft-table .ant-table-tbody > tr.ft-row-selected > td:first-child {
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+.ft-table .ant-table-tbody > tr.ft-row-inactive > td {
+  opacity: 0.55;
+}
+
+.ft-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: #dc2626;
+  font-weight: 700;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.ft-name {
+  font-weight: 600;
+  color: #0f172a;
+}
+.ft-code-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 2px 8px;
+  color: #334155;
+  display: inline-block;
+}
+.ft-masked {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  color: #94a3b8;
+  letter-spacing: 0.03em;
+}
+.ft-check-text {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* Status toggle in table */
+.ft-status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ft-status-switch.ant-switch.ant-switch-checked {
+  background: #16a34a !important;
+}
+.ft-status-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ft-status-label.active {
+  color: #166534;
+}
+.ft-status-label.inactive {
+  color: #94a3b8;
+}
+
+/* ---------- Drawer ---------- */
+.ft-drawer .ant-drawer-content {
+  background: #f8fafc;
+}
+.ft-drawer .ant-drawer-header {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 16px 20px;
+  background: #ffffff;
+}
+.ft-drawer .ant-drawer-body {
+  padding: 16px 20px 24px;
+}
+.ft-drawer .ant-drawer-footer {
+  padding: 12px 20px;
+  border-top: 1px solid #e5e7eb;
+  background: #ffffff;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ft-drawer-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.ft-drawer-tags {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.ft-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+}
+.ft-tag-pill.red {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+/* Sections */
+.ft-section {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.ft-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.ft-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+/* Read-only alignment grid */
+.ft-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.ft-detail-item {
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 64px;
+}
+.ft-detail-item.full {
+  grid-column: 1 / -1;
+}
+.ft-detail-item-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  line-height: 1.2;
+  margin: 0;
+}
+.ft-detail-item-value {
+  font-size: 13.5px;
+  color: #0f172a;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: break-word;
+  margin: 0;
+}
+.ft-detail-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+  padding: 2px 8px;
+  display: inline-block;
+  color: #dc2626;
+  font-weight: 600;
+  width: fit-content;
+}
+.ft-detail-sub {
+  font-size: 11px;
+  color: #6b7280;
+  margin-top: 2px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+/* Options rows */
+.ft-bool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ft-bool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  border-radius: 8px;
+}
+.ft-bool-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.ft-bool-yes {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #166534;
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  padding: 2px 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.ft-bool-no {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 2px 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+
+/* Unmask logs mini list */
+.ft-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ft-log-row {
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  border-radius: 8px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ft-log-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.ft-log-meta {
+  font-size: 11.5px;
+  color: #64748b;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ft-log-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #334155;
+}
+
+/* Try it box */
+.ft-try-box {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: start;
+}
+.ft-try-field-label {
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ft-try-result {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  word-break: break-all;
+}
+.ft-valid-pill {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ft-invalid-pill {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Modal & Form controls */
+.ft-modal .ant-modal-content {
+  background: #f3f4f6;
+  border-radius: 12px;
+  padding: 20px 24px 16px;
+}
+.ft-modal .ant-modal-header {
+  background: transparent;
+  margin-bottom: 14px;
+  padding: 0;
+}
+.ft-modal .ant-modal-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ft-drawer .ant-form-item-label > label,
+.ft-modal .ant-form-item-label > label {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #374151 !important;
+}
+.ft-drawer .ant-form-item-required::before,
+.ft-modal .ant-form-item-required::before {
+  color: #dc2626 !important;
+}
+.ft-drawer .ant-form-item-extra,
+.ft-modal .ant-form-item-extra {
+  font-size: 11.5px;
+  color: #6b7280;
+  margin-top: 3px;
+}
+
+.ft-drawer .ant-input,
+.ft-drawer .ant-input-number,
+.ft-drawer .ant-select-selector,
+.ft-modal .ant-input,
+.ft-modal .ant-input-number,
+.ft-modal .ant-select-selector {
+  background: #f8fafc !important;
+  border: 1px solid #d1d5db !important;
+  border-radius: 7px !important;
+  font-size: 13.5px !important;
+  color: #111827 !important;
+  box-shadow: none !important;
+}
+.ft-drawer .ant-input-disabled {
+  background: #eef2f6 !important;
+  color: #64748b !important;
+  border-color: #e2e8f0 !important;
+}
+.ft-drawer .ant-select-selector,
+.ft-modal .ant-select-selector {
+  height: 38px !important;
+  display: flex !important;
+  align-items: center !important;
+}
+.ft-drawer .ant-input:focus,
+.ft-drawer .ant-select-focused .ant-select-selector,
+.ft-modal .ant-input:focus,
+.ft-modal .ant-select-focused .ant-select-selector {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.12) !important;
+}
+
+.ft-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+.ft-form-grid .ft-span-2 {
+  grid-column: 1 / -1;
+}
+
+.ft-drawer .ant-checkbox-checked .ant-checkbox-inner,
+.ft-modal .ant-checkbox-checked .ant-checkbox-inner {
+  background-color: #dc2626 !important;
+  border-color: #dc2626 !important;
+}
+.ft-drawer .ant-checkbox-inner,
+.ft-modal .ant-checkbox-inner {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.ft-modal .ant-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 0;
+  border-top: none;
+}
+.ft-modal .ant-modal-footer .ant-btn,
+.ft-drawer .ant-drawer-footer .ant-btn {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+```
+
+---
+
+5. src/features/field-types/FieldTypesPage.tsx (Complete with Real GET APIs + Fixed Drawer)
+
+```tsx
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Select,
+  Space,
+  Spin,
+  Switch,
+  Table,
+  type TableProps,
+} from 'antd';
+import {
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  SearchOutlined,
+  CloseOutlined,
+} from '@ant-design/icons';
+import { PageHeader, Panel } from '../../components/UI';
+import { endpoints } from '../../api/endpoints';
+import { useRows } from '../../api/useRows';
+import { errorText } from '../../api/httpClient';
+import {
+  getUnmaskLogs,
+  saveFieldType,
+  toggleFieldType,
+} from './fieldTypeApi';
+import { maskValue, formatNumericValue } from './masking';
+import {
+  CHECK_MODE_OPTIONS,
+  FieldValidationCheckModes,
+  KEYBOARD_OPTIONS,
+  KeyboardItemType,
+  checkModeLabel,
+  keyboardLabel,
+} from './enums';
+import type { FieldType, FieldTypeDraft, UnmaskLog } from './types';
+import './FieldTypesPage.css';
+
+const pageSize = 10;
+
+/* ---------------- Preview helpers ---------------- */
+
+function patternToRegex(pattern: string): RegExp | null {
+  if (!pattern) return null;
+  let out = '';
+  for (const ch of pattern) {
+    if (ch === '9') out += '\\d';
+    else if (ch === 'A') out += '[A-Za-z]';
+    else if (ch === '*') out += '.*';
+    else if (ch === ' ') out += '\\s';
+    else out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`, 'i');
+}
+
+function luhnValid(value: string): boolean {
+  const digits = value.replace(/\D/g, '');
+  if (!digits) return false;
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let n = Number(digits[i]);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+function ibanValid(value: string): boolean {
+  const clean = value.replace(/\s+/g, '').toUpperCase();
+  if (clean.length < 15 || !/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(clean)) {
+    return false;
+  }
+  const rearranged = clean.slice(4) + clean.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    const part = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of part) {
+      remainder = (remainder * 10 + Number(d)) % 97;
+    }
+  }
+  return remainder === 1;
+}
+
+function isValidForMode(value: string, modeId?: number, pattern?: string) {
+  if (!value) return false;
+  switch (modeId) {
+    case FieldValidationCheckModes.LuhnCheck:
+      return luhnValid(value);
+    case FieldValidationCheckModes.IbanCheckDigits:
+      return ibanValid(value);
+    case FieldValidationCheckModes.EmailFormat:
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    case FieldValidationCheckModes.PatternOnly:
+    default: {
+      const re = pattern ? patternToRegex(pattern) : null;
+      if (!re) return true;
+      return re.test(value);
+    }
+  }
+}
+
+/* ---------------- Main Page ---------------- */
+
+export default function FieldTypesPage({ userId }: { userId: number }) {
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [showDeactivated, setShowDeactivated] = useState(false);
+  const [detail, setDetail] = useState<FieldType | null>(null);
+  const [startInEdit, setStartInEdit] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
+  const { message } = App.useApp();
+
+  /* GET /api/FieldType/field-types-get */
+  const records = useRows<FieldType>(endpoints.fieldTypes.list, {
+    Id: undefined,
+    SearchText: search || undefined,
+    ShowDeactivated: showDeactivated,
+    PageNumber: page,
+    PageSize: pageSize,
+  });
+
+  /* Toggle Active in table */
+  async function handleToggleActive(row: FieldType, checked: boolean) {
+    setTogglingId(row.id);
+    try {
+      await toggleFieldType(row.id, checked, userId);
+      message.success(
+        checked ? `"${row.name}" activated` : `"${row.name}" deactivated`,
+      );
+      await records.reload();
+      if (detail?.id === row.id) {
+        setDetail({ ...detail, isActive: checked });
+      }
+    } catch (e) {
+      message.error(errorText(e));
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  const columns: TableProps<FieldType>['columns'] = [
+    {
+      title: 'Key',
+      dataIndex: 'key',
+      width: 140,
+      render: (value: string) => <span className="ft-key">{value}</span>,
+    },
+    {
+      title: 'Name',
+      dataIndex: 'name',
+      width: 180,
+      render: (value: string) => <span className="ft-name">{value}</span>,
+    },
+    {
+      title: 'Format',
+      dataIndex: 'format',
+      width: 230,
+      render: (value: string) =>
+        value ? <span className="ft-code-pill">{value}</span> : '—',
+    },
+    {
+      title: 'Masked as',
+      dataIndex: 'maskedAs',
+      width: 220,
+      render: (value: string, row: FieldType) => {
+        if (value) return <span className="ft-masked">{value}</span>;
+        const sample = row.format?.replace(/9/g, '0') || '';
+        const masked = sample
+          ? maskValue(sample, {
+              showFirst: row.showFirst,
+              showLast: row.showLast,
+            })
+          : '—';
+        return <span className="ft-masked">{masked}</span>;
+      },
+    },
+    {
+      title: 'Check',
+      dataIndex: 'check',
+      width: 170,
+      render: (value: string, row: FieldType) => (
+        <span className="ft-check-text">
+          {value || checkModeLabel(row.checkModeItemId)}
+        </span>
+      ),
+    },
+    {
+      title: 'Forms',
+      dataIndex: 'totalCount',
+      width: 90,
+      render: (_: any, row: FieldType) => (
+        <span>{row.formsCount ?? row.forms ?? row.totalCount ?? 0}</span>
+      ),
+    },
+    {
+      title: 'Status',
+      key: 'status',
+      width: 130,
+      render: (_: any, row: FieldType) => {
+        const active = row.isActive !== false;
+        return (
+          <span
+            className="ft-status-cell"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Switch
+              size="small"
+              className="ft-status-switch"
+              checked={active}
+              loading={togglingId === row.id}
+              onChange={(checked) => void handleToggleActive(row, checked)}
+            />
+            <span
+              className={`ft-status-label ${active ? 'active' : 'inactive'}`}
+            >
+              {active ? 'Active' : 'Inactive'}
+            </span>
+          </span>
+        );
+      },
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 60,
+      align: 'right',
+      render: (_: any, row: FieldType) => (
+        <Button
+          type="text"
+          size="small"
+          icon={<EditOutlined />}
+          style={{ color: '#dc2626' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setStartInEdit(true);
+            setDetail(row);
+          }}
+        />
+      ),
+    },
+  ];
+
+  return (
+    <div className="ft-page">
+      <div className="ft-header">
+        <PageHeader
+          title="Field types"
+          description="Shared by every project. A form field of this type gets its format, mask and checks from here."
+        />
+        <Button
+          type="primary"
+          icon={<PlusOutlined />}
+          className="ft-primary-btn"
+          onClick={() => setCreateOpen(true)}
+        >
+          New field type
+        </Button>
+      </div>
+
+      <Panel>
+        <div className="ft-toolbar">
+          <Input
+            allowClear
+            prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
+            placeholder="Search reference or name"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value.trim());
+              setPage(1);
+            }}
+            className="ft-search"
+          />
+          <Space>
+            <Space size={8}>
+              <Switch
+                size="small"
+                checked={showDeactivated}
+                onChange={(checked) => {
+                  setShowDeactivated(checked);
+                  setPage(1);
+                }}
+              />
+              <span style={{ fontSize: 13, color: '#475569' }}>
+                Show deactivated
+              </span>
+            </Space>
+            <Button icon={<ReloadOutlined />} onClick={records.reload}>
+              Refresh
+            </Button>
+          </Space>
+        </div>
+
+        {records.error && (
+          <Alert
+            type="error"
+            message={records.error}
+            style={{ marginBottom: 12 }}
+          />
+        )}
+
+        <Table<FieldType>
+          className="ft-table"
+          rowKey="id"
+          loading={records.loading}
+          dataSource={records.rows as FieldType[]}
+          columns={columns}
+          scroll={{ x: 1120 }}
+          rowClassName={(row) =>
+            [
+              row.isActive === false ? 'ft-row-inactive' : '',
+              detail?.id === row.id ? 'ft-row-selected' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
+          }
+          onRow={(row) => ({
+            onClick: () => {
+              setStartInEdit(false);
+              setDetail(row);
+            },
+          })}
+          pagination={{
+            current: page,
+            pageSize,
+            total:
+              records.rows[0]?.totalCount ??
+              (page - 1) * pageSize + records.rows.length,
+            showSizeChanger: false,
+            onChange: setPage,
+          }}
+        />
+      </Panel>
+
+      {/* Drawer — aligned read-only + inline edit + unmask logs */}
+      <FieldTypeDrawer
+        record={detail}
+        startInEdit={startInEdit}
+        userId={userId}
+        onClose={() => {
+          setDetail(null);
+          setStartInEdit(false);
+        }}
+        onUpdated={async (updated) => {
+          setDetail(updated);
+          setStartInEdit(false);
+          await records.reload();
+        }}
+      />
+
+      {/* Create Modal */}
+      <FieldTypeCreateModal
+        open={createOpen}
+        userId={userId}
+        onCancel={() => setCreateOpen(false)}
+        onSaved={async () => {
+          setCreateOpen(false);
+          await records.reload();
+          message.success('Field type created');
+        }}
+      />
+    </div>
+  );
+}
+
+/* =========================================================
+   Drawer Component (Fixed alignment + Keyboard/Check values + Unmask Logs)
+   ========================================================= */
+
+function FieldTypeDrawer({
+  record,
+  startInEdit,
+  userId,
+  onClose,
+  onUpdated,
+}: {
+  record: FieldType | null;
+  startInEdit: boolean;
+  userId: number;
+  onClose: () => void;
+  onUpdated: (updated: FieldType) => Promise<void>;
+}) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [testValue, setTestValue] = useState('');
+
+  /* Unmask logs state (GET /api/FieldType/field-unmask-log-get) */
+  const [logs, setLogs] = useState<UnmaskLog[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState('');
+
+  const loadLogs = useCallback(
+    async (fieldTypeId: number) => {
+      setLogsLoading(true);
+      setLogsError('');
+      try {
+        const data = await getUnmaskLogs({
+          fieldTypeId,
+          userId,
+          pageNumber: 1,
+          pageSize: 5,
+        });
+        setLogs(data);
+      } catch (e) {
+        setLogsError(errorText(e));
+        setLogs([]);
+      } finally {
+        setLogsLoading(false);
+      }
+    },
+    [userId],
+  );
+
+  useEffect(() => {
+    if (!record) {
+      setEditing(false);
+      setLogs([]);
+      return;
+    }
+    setEditing(startInEdit);
+    setError('');
+    setTestValue('');
+    form.setFieldsValue({
+      key: record.key,
+      name: record.name,
+      pattern: record.format || '',
+      allowedCharacters: record.allowedCharacters || '',
+      showFirst: record.showFirst ?? 0,
+      showLast: record.showLast ?? 0,
+      keyboardItemId: record.keyboardItemId ?? KeyboardItemType.Numbers,
+      checkModeItemId:
+        record.checkModeItemId ?? FieldValidationCheckModes.PatternOnly,
+      isPersonIdentity: Boolean(record.isPersonIdentity),
+      logUnmasking: Boolean(record.logUnmasking),
+    });
+    void loadLogs(record.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record?.id, startInEdit]);
+
+  const wPattern = Form.useWatch('pattern', form);
+  const wShowFirst = Form.useWatch('showFirst', form);
+  const wShowLast = Form.useWatch('showLast', form);
+  const wCheckModeId = Form.useWatch('checkModeItemId', form);
+
+  const activePattern = editing ? wPattern : record?.format;
+  const activeShowFirst = editing ? wShowFirst : record?.showFirst;
+  const activeShowLast = editing ? wShowLast : record?.showLast;
+  const activeCheckModeId = editing ? wCheckModeId : record?.checkModeItemId;
+
+  const preview = useMemo(() => {
+    if (!testValue) return { masked: '', valid: null as boolean | null };
+    const format = activePattern || '';
+    const formatted = /^9[9\- .()/]*$/.test(format)
+      ? formatNumericValue(testValue, format)
+      : testValue;
+    const masked = maskValue(formatted, {
+      showFirst: Number(activeShowFirst ?? 0),
+      showLast: Number(activeShowLast ?? 0),
+    });
+    const valid = isValidForMode(
+      testValue,
+      Number(activeCheckModeId),
+      String(format),
+    );
+    return { masked, valid };
+  }, [
+    testValue,
+    activePattern,
+    activeShowFirst,
+    activeShowLast,
+    activeCheckModeId,
+  ]);
+
+  async function handleSave() {
+    if (!record) return;
+    setSaving(true);
+    setError('');
+    try {
+      const v = await form.validateFields();
+
+      const payload: FieldTypeDraft = {
+        id: record.id,
+        key: String(v.key ?? record.key).trim(),
+        name: String(v.name ?? record.name).trim(),
+        placeholder: record.placeholder ?? '',
+        pattern: String(v.pattern ?? ''),
+        keyboardItemId: Number(v.keyboardItemId ?? 0),
+        checkModeItemId: Number(v.checkModeItemId ?? 0),
+        allowedCharsItemId: Number(record.allowedCharsItemId ?? 0),
+        allowedCharacters: String(v.allowedCharacters ?? ''),
+        showFirst: Number(v.showFirst ?? 0),
+        showLast: Number(v.showLast ?? 0),
+        isPersonIdentity: Boolean(v.isPersonIdentity),
+        logUnmasking: Boolean(v.logUnmasking),
+      };
+
+      if (!payload.key) throw new Error('Key is required');
+      if (!payload.name) throw new Error('Name is required');
+
+      await saveFieldType(payload, userId);
+
+      const updated: FieldType = {
+        ...record,
+        key: payload.key,
+        name: payload.name,
+        format: payload.pattern,
+        allowedCharacters: payload.allowedCharacters ?? '',
+        showFirst: payload.showFirst,
+        showLast: payload.showLast,
+        keyboardItemId: payload.keyboardItemId,
+        keyboard:
+          record.keyboard || keyboardLabel(payload.keyboardItemId),
+        checkModeItemId: payload.checkModeItemId,
+        check: record.check || checkModeLabel(payload.checkModeItemId),
+        isPersonIdentity: payload.isPersonIdentity,
+        logUnmasking: payload.logUnmasking,
+      };
+
+      message.success('Field type updated');
+      await onUpdated(updated);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleCancelEdit() {
+    if (!record) return;
+    setError('');
+    form.setFieldsValue({
+      key: record.key,
+      name: record.name,
+      pattern: record.format || '',
+      allowedCharacters: record.allowedCharacters || '',
+      showFirst: record.showFirst ?? 0,
+      showLast: record.showLast ?? 0,
+      keyboardItemId: record.keyboardItemId ?? KeyboardItemType.Numbers,
+      checkModeItemId:
+        record.checkModeItemId ?? FieldValidationCheckModes.PatternOnly,
+      isPersonIdentity: Boolean(record.isPersonIdentity),
+      logUnmasking: Boolean(record.logUnmasking),
+    });
+    setEditing(false);
+  }
+
+  /* Reliable values from backend strings first */
+  const displayKeyboard =
+    record?.keyboard || keyboardLabel(record?.keyboardItemId) || '—';
+  const displayCheck =
+    record?.check || checkModeLabel(record?.checkModeItemId) || '—';
+
+  return (
+    <Drawer
+      className="ft-drawer"
+      open={Boolean(record)}
+      onClose={onClose}
+      width={520}
+      destroyOnClose
+      title={
+        record ? (
+          <div>
+            <div className="ft-drawer-key">{record.key}</div>
+            <div className="ft-drawer-tags">
+              {record.isPersonIdentity && (
+                <span className="ft-tag-pill red">Identity</span>
+              )}
+              <span className="ft-tag-pill">Platform</span>
+              {editing && <span className="ft-tag-pill red">Editing</span>}
+            </div>
+          </div>
+        ) : null
+      }
+      extra={
+        record && !editing ? (
+          <Button
+            type="primary"
+            icon={<EditOutlined />}
+            className="ft-primary-btn"
+            onClick={() => setEditing(true)}
+          >
+            Edit
+          </Button>
+        ) : null
+      }
+      footer={
+        record ? (
+          editing ? (
+            <>
+              <Button
+                icon={<CloseOutlined />}
+                disabled={saving}
+                onClick={handleCancelEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="primary"
+                icon={<SaveOutlined />}
+                loading={saving}
+                className="ft-primary-btn"
+                onClick={() => void handleSave()}
+              >
+                Save changes
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose}>Close</Button>
+          )
+        ) : null
+      }
+    >
+      {record && (
+        <>
+          {error && (
+            <Alert
+              type="error"
+              message={error}
+              style={{ marginBottom: 12 }}
+            />
+          )}
+
+          {!editing && (
+            <>
+              {/* CONFIGURATION */}
+              <div className="ft-section">
+                <div className="ft-section-head">
+                  <span className="ft-section-title">Configuration</span>
+                </div>
+                <div className="ft-detail-grid">
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Name</div>
+                    <div className="ft-detail-item-value">{record.name}</div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Key</div>
+                    <div className="ft-detail-item-value">
+                      <span className="ft-detail-code">{record.key}</span>
+                    </div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Pattern</div>
+                    <div className="ft-detail-item-value">
+                      {record.format ? (
+                        <span className="ft-detail-code">{record.format}</span>
+                      ) : (
+                        '—'
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">
+                      Allowed characters
+                    </div>
+                    <div className="ft-detail-item-value">
+                      {record.allowedCharacters ? (
+                        <span className="ft-detail-code">
+                          {record.allowedCharacters}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">
+                      Show first / last
+                    </div>
+                    <div className="ft-detail-item-value">
+                      {record.showFirst ?? 0} / {record.showLast ?? 0}
+                      <div className="ft-detail-sub">chars when masked</div>
+                    </div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Keyboard</div>
+                    <div className="ft-detail-item-value">
+                      {displayKeyboard}
+                    </div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Check mode</div>
+                    <div className="ft-detail-item-value">{displayCheck}</div>
+                  </div>
+
+                  <div className="ft-detail-item">
+                    <div className="ft-detail-item-label">Forms using it</div>
+                    <div className="ft-detail-item-value">
+                      {record.formsCount ?? record.forms ?? record.totalCount ?? 0}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* OPTIONS */}
+              <div className="ft-section">
+                <div className="ft-section-head">
+                  <span className="ft-section-title">Options</span>
+                </div>
+                <div className="ft-bool-list">
+                  <div className="ft-bool-row">
+                    <div>
+                      <div className="ft-bool-title">
+                        Is a person&apos;s identity
+                      </div>
+                      <div className="ft-detail-sub">
+                        Can be a case subject and find duplicates
+                      </div>
+                    </div>
+                    <span
+                      className={
+                        record.isPersonIdentity ? 'ft-bool-yes' : 'ft-bool-no'
+                      }
+                    >
+                      {record.isPersonIdentity ? 'Yes' : 'No'}
+                    </span>
+                  </div>
+
+                  <div className="ft-bool-row">
+                    <div className="ft-bool-title">Unmasking is logged</div>
+                    <span
+                      className={
+                        record.logUnmasking ? 'ft-bool-yes' : 'ft-bool-no'
+                      }
+                    >
+                      {record.logUnmasking ? 'Yes' : 'No'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* UNMASK LOGS (GET /api/FieldType/field-unmask-log-get) */}
+              <div className="ft-section">
+                <div className="ft-section-head">
+                  <span className="ft-section-title">Unmask history</span>
+                  <Button
+                    size="small"
+                    type="link"
+                    loading={logsLoading}
+                    onClick={() => void loadLogs(record.id)}
+                    style={{ color: '#dc2626', padding: 0 }}
+                  >
+                    Refresh
+                  </Button>
+                </div>
+
+                {logsError && (
+                  <Alert
+                    type="error"
+                    message={logsError}
+                    style={{ marginBottom: 8 }}
+                  />
+                )}
+
+                {logsLoading ? (
+                  <div style={{ textAlign: 'center', padding: 12 }}>
+                    <Spin size="small" />
+                  </div>
+                ) : logs.length === 0 ? (
+                  <div className="ft-detail-sub">No unmask logs found.</div>
+                ) : (
+                  <div className="ft-log-list">
+                    {logs.map((log) => (
+                      <div key={log.id} className="ft-log-row">
+                        <div className="ft-log-top">
+                          <span>
+                            Case #{log.caseId} · {log.fieldName}
+                          </span>
+                          <span className="ft-log-mono">
+                            IP: {log.iP_Address}
+                          </span>
+                        </div>
+                        <div className="ft-log-meta">
+                          <span>Field key: {log.fieldKey}</span>
+                          <span>User ID: {log.userId}</span>
+                          <span>
+                            {log.unmaskedAt
+                              ? new Date(log.unmaskedAt).toLocaleString()
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* EDIT MODE */}
+          {editing && (
+            <Form
+              form={form}
+              layout="vertical"
+              requiredMark={false}
+              disabled={saving}
+            >
+              <div className="ft-section">
+                <div className="ft-section-title">Basic info</div>
+                <div className="ft-form-grid">
+                  <Form.Item
+                    name="key"
+                    label="Key"
+                    rules={[{ required: true, message: 'Key is required' }]}
+                  >
+                    <Input disabled />
+                  </Form.Item>
+
+                  <Form.Item
+                    name="name"
+                    label="Name"
+                    rules={[{ required: true, message: 'Name is required' }]}
+                  >
+                    <Input placeholder="e.g. CNIC" />
+                  </Form.Item>
+
+                  <Form.Item
+                    name="pattern"
+                    label="Pattern"
+                    className="ft-span-2"
+                  >
+                    <Input placeholder="e.g. 99999-9999999-9" />
+                  </Form.Item>
+
+                  <Form.Item
+                    name="allowedCharacters"
+                    label="Allowed characters"
+                    className="ft-span-2"
+                  >
+                    <Input placeholder="0-9" />
+                  </Form.Item>
+                </div>
+              </div>
+
+              <div className="ft-section">
+                <div className="ft-section-title">Masking & validation</div>
+                <div className="ft-form-grid">
+                  <Form.Item name="showFirst" label="Show first">
+                    <InputNumber min={0} style={{ width: '100%' }} />
+                  </Form.Item>
+
+                  <Form.Item name="showLast" label="Show last">
+                    <InputNumber min={0} style={{ width: '100%' }} />
+                  </Form.Item>
+
+                  <Form.Item name="keyboardItemId" label="Keyboard">
+                    <Select options={KEYBOARD_OPTIONS} />
+                  </Form.Item>
+
+                  <Form.Item name="checkModeItemId" label="Check">
+                    <Select options={CHECK_MODE_OPTIONS} />
+                  </Form.Item>
+                </div>
+              </div>
+
+              <div className="ft-section">
+                <div className="ft-section-title">Options</div>
+                <Space direction="vertical" size={12} style={{ width: '100%' }}>
+                  <Form.Item
+                    name="isPersonIdentity"
+                    valuePropName="checked"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Checkbox>
+                      <span style={{ fontWeight: 600 }}>
+                        Is a person&apos;s identity
+                      </span>
+                    </Checkbox>
+                  </Form.Item>
+
+                  <Form.Item
+                    name="logUnmasking"
+                    valuePropName="checked"
+                    style={{ marginBottom: 0 }}
+                  >
+                    <Checkbox>Unmasking is logged</Checkbox>
+                  </Form.Item>
+                </Space>
+              </div>
+            </Form>
+          )}
+
+          {/* TRY IT */}
+          <div className="ft-section" style={{ marginBottom: 0 }}>
+            <div className="ft-section-head">
+              <span className="ft-section-title">Try it</span>
+            </div>
+            <div className="ft-try-box">
+              <div>
+                <div className="ft-try-field-label">Test value</div>
+                <Input
+                  placeholder="Enter a value..."
+                  value={testValue}
+                  onChange={(e) => setTestValue(e.target.value)}
+                />
+              </div>
+              <div>
+                <div className="ft-try-field-label">Result</div>
+                <div className="ft-try-result">
+                  {testValue ? (
+                    <>
+                      <span>{preview.masked || '—'}</span>
+                      {preview.valid != null && (
+                        <span
+                          className={
+                            preview.valid ? 'ft-valid-pill' : 'ft-invalid-pill'
+                          }
+                        >
+                          {preview.valid ? '✓ valid' : '✗ invalid'}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span style={{ color: '#64748b' }}>—</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </Drawer>
+  );
+}
+
+/* =========================================================
+   Create Modal
+   ========================================================= */
+
+function FieldTypeCreateModal({
+  open,
+  userId,
+  onCancel,
+  onSaved,
+}: {
+  open: boolean;
+  userId: number;
+  onCancel: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      form.resetFields();
+      form.setFieldsValue({
+        keyboardItemId: KeyboardItemType.Numbers,
+        checkModeItemId: FieldValidationCheckModes.PatternOnly,
+        allowedCharacters: '0-9',
+        showFirst: 0,
+        showLast: 0,
+        isPersonIdentity: false,
+        logUnmasking: true,
+      });
+    }
+  }, [open, form]);
+
+  async function save(values: any) {
+    setBusy(true);
+    setError('');
+    try {
+      const payload: FieldTypeDraft = {
+        id: 0,
+        key: String(values.key ?? '').trim(),
+        name: String(values.name ?? '').trim(),
+        placeholder: '',
+        pattern: String(values.pattern ?? ''),
+        keyboardItemId: Number(values.keyboardItemId ?? 0),
+        checkModeItemId: Number(values.checkModeItemId ?? 0),
+        allowedCharsItemId: 0,
+        allowedCharacters: String(values.allowedCharacters ?? ''),
+        showFirst: Number(values.showFirst ?? 0),
+        showLast: Number(values.showLast ?? 0),
+        isPersonIdentity: Boolean(values.isPersonIdentity),
+        logUnmasking: Boolean(values.logUnmasking),
+      };
+
+      if (!payload.key) throw new Error('Key is required');
+      if (!payload.name) throw new Error('Name is required');
+
+      await saveFieldType(payload, userId);
+      await onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      className="ft-modal"
+      title="New field type"
+      width={820}
+      centered
+      onCancel={() => !busy && onCancel()}
+      onOk={() => form.submit()}
+      okText="Add field type"
+      cancelText="Cancel"
+      confirmLoading={busy}
+      okButtonProps={{ className: 'ft-primary-btn' }}
+      destroyOnClose
+    >
+      <Form
+        form={form}
+        layout="vertical"
+        onFinish={save}
+        disabled={busy}
+        requiredMark={false}
+      >
+        <div className="ft-form-grid">
+          <Form.Item
+            name="key"
+            label="Key"
+            rules={[{ required: true, message: 'Key is required' }]}
+            extra="Used in form definitions, as cnic"
+          >
+            <Input placeholder="e.g. email" />
+          </Form.Item>
+
+          <Form.Item
+            name="name"
+            label="Name"
+            rules={[{ required: true, message: 'Name is required' }]}
+          >
+            <Input placeholder="e.g. Email" />
+          </Form.Item>
+
+          <Form.Item
+            name="pattern"
+            label="Pattern"
+            extra="9 a digit, A a letter, * any allowed"
+          >
+            <Input placeholder="e.g. name@domain" />
+          </Form.Item>
+
+          <Form.Item name="allowedCharacters" label="Allowed characters">
+            <Input placeholder="0-9" />
+          </Form.Item>
+
+          <Form.Item
+            name="showFirst"
+            label="Show first"
+            extra="characters when masked"
+          >
+            <InputNumber min={0} style={{ width: '100%' }} placeholder="0" />
+          </Form.Item>
+
+          <Form.Item
+            name="showLast"
+            label="Show last"
+            extra="digits when masked"
+          >
+            <InputNumber min={0} style={{ width: '100%' }} placeholder="0" />
+          </Form.Item>
+
+          <Form.Item name="keyboardItemId" label="Keyboard">
+            <Select options={KEYBOARD_OPTIONS} placeholder="Numbers" />
+          </Form.Item>
+
+          <Form.Item name="checkModeItemId" label="Check">
+            <Select options={CHECK_MODE_OPTIONS} placeholder="Pattern only" />
+          </Form.Item>
+
+          <Form.Item
+            name="isPersonIdentity"
+            valuePropName="checked"
+            className="ft-span-2"
+            style={{ marginBottom: 8 }}
+          >
+            <Checkbox>
+              <span style={{ fontWeight: 600 }}>
+                Is a person&apos;s identity
+              </span>
+              <div className="ft-detail-sub">
+                Can be a case subject and find duplicates
+              </div>
+            </Checkbox>
+          </Form.Item>
+
+          <Form.Item
+            name="logUnmasking"
+            valuePropName="checked"
+            className="ft-span-2"
+            style={{ marginBottom: 0 }}
+          >
+            <Checkbox>Unmasking is logged</Checkbox>
+          </Form.Item>
+        </div>
+
+        {error && (
+          <Alert type="error" message={error} style={{ marginTop: 12 }} />
+        )}
+      </Form>
+    </Modal>
+  );
+}
